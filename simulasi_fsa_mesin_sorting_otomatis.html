@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulasi FSA - Mesin Sorting Interaktif</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #161f27;
+      color: #f8fafc;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    @keyframes beltMove {
+      to { stroke-dashoffset: -48; }
+    }
+    .belt-running {
+      animation: beltMove 1.1s linear infinite;
+    }
+    .belt-stopped {
+      animation-play-state: paused;
+    }
+    @keyframes scanGlow {
+      0%, 100% { opacity: 0.35; }
+      50% { opacity: 0.78; }
+    }
+    .scanner-cone {
+      animation: scanGlow 1.5s ease-in-out infinite;
+    }
+    .clickable-item {
+      cursor: pointer;
+      transition: filter 0.15s ease;
+    }
+    .clickable-item:hover {
+      filter: brightness(1.14) drop-shadow(0 0 7px rgba(56, 189, 248, 0.8));
+    }
+    .fsa-node-active circle:first-child {
+      stroke-width: 4.5px;
+      filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.9));
+    }
+    @keyframes fanRot { to { transform: rotate(360deg); } }
+    .fan-spin { transform-box: fill-box; transform-origin: center; animation: fanRot 0.9s linear infinite; }
+    .fan-stopped { animation-play-state: paused; }
+    @keyframes lanePulse { 0%,100% { filter: drop-shadow(0 0 0 transparent); } 50% { filter: drop-shadow(0 0 9px currentColor); } }
+    .lane-pulse { animation: lanePulse 0.6s ease-in-out 3; }
+    @media (prefers-reduced-motion: reduce) { .belt-running, .fan-spin { animation: none; } }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; border-radius: 8px; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; }
+    .sensor-active { filter: drop-shadow(0 0 7px #22c55e); }
+    .sensor-active rect { stroke: #22c55e !important; stroke-width: 4 !important; }
+    .ejector-fire { animation: ejectorKick .42s ease-in-out; filter: drop-shadow(0 0 7px #ef4444); }
+    @keyframes ejectorKick { 0%,100% { transform: translateX(0); } 35% { transform: translateX(9px); } 70% { transform: translateX(-2px); } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== 1. HEADER ATAS ==================== -->
+  <header class="px-4 sm:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3 max-w-[1440px] w-full mx-auto">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Mesin sorting</h1>
+      <span id="headerStateBadge" class="px-3.5 py-1 rounded-full text-xs font-mono-code font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+        ACTIVE (q1)
+      </span>
+    </div>
+    <div class="flex items-center gap-2.5">
+      <button type="button" id="btnBatchTop" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 transition text-xs sm:text-sm font-bold text-white shadow-lg shadow-sky-950/50 cursor-pointer">
+        + Batch Paket
+      </button>
+      <button type="button" id="btnResetTop" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 active:scale-95 transition text-xs sm:text-sm font-semibold text-slate-200 border border-slate-600 cursor-pointer">
+        Reset
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-1 px-4 sm:px-8 pb-8 flex flex-col gap-5 max-w-[1440px] w-full mx-auto">
+
+    <!-- ==================== 2. AREA VISUALISASI KONVEYOR ==================== -->
+    <section class="relative bg-[#f4f6f9] rounded-3xl shadow-2xl border border-slate-300 p-3 sm:p-5 overflow-hidden select-none">
+
+      <!-- Panel DAYA Ringkas di Sudut Kiri Atas (Tidak Menutupi Scanner/Jalur) -->
+      <div class="sm:absolute sm:top-4 sm:left-4 z-20 bg-[#19232c] text-white rounded-2xl p-3.5 w-44 shadow-xl border border-slate-700 mb-3 sm:mb-0">
+        <div class="flex items-center justify-between mb-2 px-1">
+          <span class="text-xs font-extrabold tracking-wider text-slate-200">DAYA</span>
+          <span id="powerLedIndicator" class="w-3 h-3 rounded-full bg-[#6cc04a] shadow-[0_0_10px_#6cc04a] transition-all"></span>
+        </div>
+
+        <!-- Saklar ON / OFF Utama -->
+        <div id="powerSwitchBox" role="button" tabindex="0" title="Klik untuk ON / OFF Mesin (State q0 / q1)"
+          class="w-full h-11 rounded-full bg-[#249e5d] hover:bg-[#2bb46b] transition-all flex items-center justify-between px-3.5 font-extrabold text-sm shadow-inner cursor-pointer">
+          <span id="powerSwitchLabel" class="tracking-wide select-none">ON</span>
+          <button type="button" id="btnPauseInner" title="Klik untuk ON / OFF daya mesin"
+            aria-label="Saklar daya ON / OFF"
+            class="w-8 h-8 rounded-full bg-white text-[#19232c] flex items-center justify-center shadow hover:scale-105 transition cursor-pointer shrink-0">
+            <svg id="powerSwitchIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7 5h4v14H7zM13 5h4v14h-4z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Canvas SVG Konveyor Top-Down -->
+      <div class="w-full overflow-x-auto">
+        <svg id="conveyorCanvas" viewBox="0 0 1200 520" class="w-full h-auto min-w-[840px] max-h-[520px] mx-auto block">
+          <defs>
+            <linearGradient id="rimMetal" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#e2e8f0"/><stop offset="50%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#cbd5e1"/></linearGradient>
+            <linearGradient id="beamV" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ef4444" stop-opacity=".7"/><stop offset="100%" stop-color="#ef4444" stop-opacity=".04"/></linearGradient>
+            <linearGradient id="cardboardFill" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ecc078"/><stop offset="100%" stop-color="#c68f3e"/></linearGradient>
+            <filter id="objShadow" x="-15%" y="-15%" width="130%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.26"/></filter>
+            <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#cbd5e1"/></pattern>
+          </defs>
+          <rect x="6" y="6" width="1188" height="508" rx="22" fill="url(#dots)"/>
+
+          <!-- ZONA ALUR: 1 Masuk & Scan, 2 Gate & Router, 3 Pemilahan, 4 Chute -->
+          <g pointer-events="none">
+            <rect x="24" y="52" width="270" height="440" rx="16" fill="#64748b" opacity=".07"/><circle cx="48" cy="34" r="12" fill="#334155"/><text x="48" y="39" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">1</text><text x="68" y="39" font-size="14" font-weight="700" fill="#334155">Masuk &amp; Scan</text>
+            <rect x="318" y="52" width="250" height="440" rx="16" fill="#0ea5e9" opacity=".08"/><circle cx="342" cy="34" r="12" fill="#334155"/><text x="342" y="39" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">2</text><text x="362" y="39" font-size="14" font-weight="700" fill="#334155">Gate &amp; Router</text>
+            <rect x="592" y="52" width="380" height="440" rx="16" fill="#64748b" opacity=".07"/><circle cx="616" cy="34" r="12" fill="#334155"/><text x="616" y="39" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">3</text><text x="636" y="39" font-size="14" font-weight="700" fill="#334155">Pemilahan</text>
+            <rect x="996" y="52" width="180" height="440" rx="16" fill="#10b981" opacity=".09"/><circle cx="1020" cy="34" r="12" fill="#334155"/><text x="1020" y="39" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">4</text><text x="1040" y="39" font-size="14" font-weight="700" fill="#334155">Chute</text>
+          </g>
+
+          <!-- JALUR (semua searah kiri → kanan). Warna rel = warna tujuan -->
+          <g pointer-events="none">
+            <path d="M60 270 L560 270" fill="none" stroke="#94a3b8" stroke-width="52" stroke-linejoin="round" filter="url(#objShadow)"/><path id="pathMain" d="M60 270 L560 270" fill="none" stroke="#27313b" stroke-width="38" stroke-linejoin="round"/><path d="M60 270 L560 270" fill="none" stroke="#cbd5e1" stroke-opacity=".8" stroke-width="3" stroke-dasharray="12 12" class="belt-dash belt-running"/>
+            <path d="M560 270 C640 270 640 110 740 110 L1022 110" fill="none" stroke="#2563eb" stroke-width="52" stroke-linejoin="round" filter="url(#objShadow)" class="lane-rail" data-lane="Reguler" style="color:#2563eb"/><path id="pathReg" d="M560 270 C640 270 640 110 740 110 L1022 110" fill="none" stroke="#27313b" stroke-width="38" stroke-linejoin="round"/><path d="M560 270 C640 270 640 110 740 110 L1022 110" fill="none" stroke="#cbd5e1" stroke-opacity=".8" stroke-width="3" stroke-dasharray="12 12" class="belt-dash belt-running"/>
+            <path d="M560 270 L1022 270" fill="none" stroke="#f59e0b" stroke-width="52" stroke-linejoin="round" filter="url(#objShadow)" class="lane-rail" data-lane="Expres" style="color:#f59e0b"/><path id="pathExp" d="M560 270 L1022 270" fill="none" stroke="#27313b" stroke-width="38" stroke-linejoin="round"/><path d="M560 270 L1022 270" fill="none" stroke="#cbd5e1" stroke-opacity=".8" stroke-width="3" stroke-dasharray="12 12" class="belt-dash belt-running"/>
+            <path d="M560 270 C640 270 640 430 740 430 L1022 430" fill="none" stroke="#16a34a" stroke-width="52" stroke-linejoin="round" filter="url(#objShadow)" class="lane-rail" data-lane="Instan" style="color:#16a34a"/><path id="pathIns" d="M560 270 C640 270 640 430 740 430 L1022 430" fill="none" stroke="#27313b" stroke-width="38" stroke-linejoin="round"/><path d="M560 270 C640 270 640 430 740 430 L1022 430" fill="none" stroke="#cbd5e1" stroke-opacity=".8" stroke-width="3" stroke-dasharray="12 12" class="belt-dash belt-running"/>
+            <path d="M280 270 L280 398 Q280 430 248 430 L128 430" fill="none" stroke="#dc2626" stroke-width="52" stroke-linejoin="round" filter="url(#objShadow)" class="lane-rail" data-lane="Reject" style="color:#dc2626"/><path id="pathRej" d="M280 270 L280 398 Q280 430 248 430 L128 430" fill="none" stroke="#27313b" stroke-width="38" stroke-linejoin="round"/><path d="M280 270 L280 398 Q280 430 248 430 L128 430" fill="none" stroke="#cbd5e1" stroke-opacity=".8" stroke-width="3" stroke-dasharray="12 12" class="belt-dash belt-running"/>
+          </g>
+          <g pointer-events="none"><rect x="800" y="76" width="136" height="24" rx="12" fill="#fff" stroke="#2563eb" stroke-width="2"/><text x="868.0" y="92.5" text-anchor="middle" font-size="12" font-weight="800" fill="#2563eb">REGULER · q3 SORT_A</text></g>
+          <g pointer-events="none"><rect x="800" y="236" width="136" height="24" rx="12" fill="#fff" stroke="#f59e0b" stroke-width="2"/><text x="868.0" y="252.5" text-anchor="middle" font-size="12" font-weight="800" fill="#f59e0b">EXPRESS · q4 SORT_B</text></g>
+          <g pointer-events="none"><rect x="722" y="380" width="136" height="24" rx="12" fill="#fff" stroke="#16a34a" stroke-width="2"/><text x="790.0" y="396.5" text-anchor="middle" font-size="12" font-weight="800" fill="#16a34a">INSTAN · q5 SORT_C</text></g>
+          <g pointer-events="none"><rect x="150" y="468" width="128" height="24" rx="12" fill="#fff" stroke="#dc2626" stroke-width="2"/><text x="214.0" y="484.5" text-anchor="middle" font-size="12" font-weight="800" fill="#dc2626">REJECT · q6</text></g>
+
+          <!-- CHUTE KELUARAN -->
+          <g id="chuteReguler" class="clickable-item" data-action="chute" data-category="Reguler"><rect x="1000" y="80" width="160" height="60" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="4" filter="url(#objShadow)"/><rect x="1008" y="88" width="12" height="44" rx="4" fill="#2563eb" opacity=".85"/><text id="txtCountReguler" x="1058" y="117" font-size="19" font-weight="800" fill="#1d4ed8">Reguler: 3</text></g>
+          <g id="chuteExpres" class="clickable-item" data-action="chute" data-category="Expres"><rect x="1000" y="240" width="160" height="60" rx="12" fill="#fffbeb" stroke="#f59e0b" stroke-width="4" filter="url(#objShadow)"/><rect x="1008" y="248" width="12" height="44" rx="4" fill="#f59e0b" opacity=".85"/><text id="txtCountExpres" x="1058" y="277" font-size="19" font-weight="800" fill="#b45309">Expres: 1</text></g>
+          <g id="chuteInstan" class="clickable-item" data-action="chute" data-category="Instan"><rect x="1000" y="400" width="160" height="60" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="4" filter="url(#objShadow)"/><rect x="1008" y="408" width="12" height="44" rx="4" fill="#16a34a" opacity=".85"/><text id="txtCountInstan" x="1058" y="437" font-size="19" font-weight="800" fill="#15803d">Instan: 1</text></g>
+          <g id="chuteRejectLabel" class="clickable-item" data-action="chute" data-category="Reject">
+            <rect x="24" y="398" width="126" height="64" rx="12" fill="#fef2f2" stroke="#dc2626" stroke-width="4" filter="url(#objShadow)"/>
+            <text id="txtCountReject" x="36" y="436" font-size="17" font-weight="800" fill="#b91c1c">Reject: 4</text>
+          </g>
+
+          <!-- MOTOR -->
+          <g pointer-events="none">
+            <rect x="40" y="72" width="140" height="58" rx="12" fill="#fff" stroke="#64748b" stroke-width="2.5" filter="url(#objShadow)"/>
+            <g class="fan-spin"><circle cx="72" cy="101" r="17" fill="none" stroke="#475569" stroke-width="2.5"/><path d="M55 101H89M72 84V118M60 89L84 113M60 113L84 89" stroke="#475569" stroke-width="2"/></g>
+            <text x="100" y="94" font-size="11" font-weight="800" fill="#64748b" letter-spacing="1.5">MOTOR</text>
+            <text id="txtRpmDisplay" x="100" y="116" font-size="15" font-weight="800" fill="#1e293b" font-family="monospace">1200 rpm</text>
+          </g>
+
+          <!-- 1. SCANNER (q2_SCAN) -->
+          <g id="compScanner" class="clickable-item" data-action="scanner">
+            <polygon id="redBeamPolygon" points="170,226 148,296 192,296" fill="url(#beamV)" class="scanner-cone"/>
+            <rect x="146" y="208" width="48" height="26" rx="8" fill="#18864b" stroke="#0f5132" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle cx="170" cy="221" r="6" fill="#a7f3d0"/>
+            <line x1="170" y1="236" x2="170" y2="304" stroke="#ef4444" stroke-width="2.5"/>
+            <line x1="152" y1="304" x2="188" y2="304" stroke="#475569" stroke-width="5" stroke-linecap="round"/>
+            <line x1="150" y1="234" x2="150" y2="250" stroke="#64748b" stroke-width="4"/><line x1="190" y1="234" x2="190" y2="250" stroke="#64748b" stroke-width="4"/>
+            <text x="170" y="326" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">Scanner</text>
+          </g>
+
+          <!-- 2a. LAMPU GATE -->
+          <g id="compTrafficLight" class="clickable-item" data-action="traffic">
+            <line x1="380" y1="226" x2="380" y2="250" stroke="#64748b" stroke-width="5"/>
+            <rect x="363" y="150" width="34" height="76" rx="11" fill="#1e293b" stroke="#64748b" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle id="lampRed" cx="380" cy="168" r="7.5" fill="#451a1a"/>
+            <circle id="lampYellow" cx="380" cy="188" r="8" fill="#facc15"/>
+            <circle id="lampGreen" cx="380" cy="208" r="7.5" fill="#14532d"/>
+            <text x="380" y="142" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">Gate</text>
+          </g>
+
+          <!-- 2b. ROUTER -->
+          <g id="compRouterBox" class="clickable-item" data-action="router">
+            <line x1="500" y1="212" x2="500" y2="250" stroke="#64748b" stroke-width="5"/>
+            <rect x="474" y="168" width="52" height="44" rx="8" fill="#cbd5e1" stroke="#475569" stroke-width="2.5" filter="url(#objShadow)"/>
+            <rect x="482" y="175" width="36" height="16" rx="3" fill="#334155"/>
+            <text id="txtRouterMode" x="500" y="187" text-anchor="middle" fill="#38bdf8" font-size="9" font-family="monospace" font-weight="bold">AUTO</text>
+            <circle cx="489" cy="201" r="3.5" fill="#ef4444"/><circle cx="500" cy="201" r="3.5" fill="#22c55e"/><circle cx="511" cy="201" r="3.5" fill="#eab308"/>
+            <text x="500" y="160" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">Router</text>
+          </g>
+
+          <!-- 3. DIVERTER (titik percabangan) -->
+          <g id="compDiverter" class="clickable-item" data-action="diverter">
+            <circle cx="560" cy="270" r="20" fill="#cbd5e1" stroke="#334155" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle cx="560" cy="270" r="11" fill="#334155"/>
+            <rect id="rectDiverterArm" x="558" y="264" width="42" height="12" rx="3" fill="#e2e8f0" stroke="#1e293b" stroke-width="2" transform="rotate(0 560 270)"/>
+            <text x="536" y="322" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">Diverter</text>
+          </g>
+
+          <!-- 4. EJECTOR REJECT -->
+          <g id="compRejectSensor" class="clickable-item" data-action="sensor_reject">
+            <rect x="304" y="310" width="62" height="44" rx="9" fill="#cbd5e1" stroke="#475569" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle cx="335" cy="332" r="12" fill="#475569"/><circle cx="335" cy="332" r="5" fill="#1e293b"/><circle cx="316" cy="322" r="4" fill="#ef4444"/>
+            <text x="335" y="372" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">Ejector</text>
+          </g>
+
+          <!-- SENSOR REGULER -->
+          <g id="compRegSensor" class="clickable-item" data-action="sensor_reguler">
+            <rect x="900" y="72" width="64" height="30" rx="8" fill="#cbd5e1" stroke="#475569" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle cx="932" cy="87" r="8" fill="#475569"/><circle cx="932" cy="87" r="3.5" fill="#1e293b"/><circle cx="912" cy="87" r="4" fill="#2563eb"/>
+          </g>
+          <!-- SENSOR EXPRESS -->
+          <g id="compExpressSensor" class="clickable-item" data-action="sensor_express">
+            <rect x="900" y="232" width="64" height="30" rx="8" fill="#cbd5e1" stroke="#475569" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle cx="932" cy="247" r="8" fill="#475569"/><circle cx="932" cy="247" r="3.5" fill="#1e293b"/><circle cx="912" cy="247" r="4" fill="#eab308"/>
+          </g>
+          <!-- 5. SENSOR INSTAN -->
+          <g id="compInstanSensor" class="clickable-item" data-action="sensor_instan">
+            <rect x="900" y="368" width="64" height="30" rx="8" fill="#cbd5e1" stroke="#475569" stroke-width="2.5" filter="url(#objShadow)"/>
+            <circle cx="932" cy="383" r="8" fill="#475569"/><circle cx="932" cy="383" r="3.5" fill="#1e293b"/><circle cx="912" cy="383" r="4" fill="#22c55e"/>
+          </g>
+
+          <text x="62" y="306" font-size="12" font-weight="700" fill="#475569" pointer-events="none">Paket masuk ▶</text>
+          <text x="600" y="508" text-anchor="middle" fill="#64748b" font-size="12" font-weight="600" pointer-events="none">Alur: ① Scan → ② Gate &amp; Router → ③ Pemilahan → ④ Chute · Klik komponen mana pun untuk inspeksi FSA</text>
+
+          <!-- LAYER PAKET DINAMIS -->
+          <g id="packages-layer"></g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ==================== 3. PANEL KONTROL BAWAH KONVEYOR ==================== -->
+    <section class="bg-[#1b2228] rounded-2xl p-4 sm:p-5 border border-slate-700/90 shadow-xl flex flex-col gap-3.5">
+      <!-- Baris Status Real-time -->
+      <div class="flex flex-wrap items-baseline gap-2.5">
+        <span class="text-slate-300 text-sm sm:text-base font-medium">State:</span>
+        <span id="statusStateName" class="font-mono-code font-extrabold text-lg sm:text-xl tracking-wide text-white">ACTIVE (q1)</span>
+        <span id="statusStateDesc" class="text-slate-300 text-sm sm:text-base">Mesin aktif &amp; siap memindai paket di gerbang awal</span>
+      </div>
+
+      <!-- Baris Kirim Paket Manual (Selalu Bisa Diklik Kapan Saja) -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="text-slate-200 text-sm sm:text-base font-medium mr-1">Kirim paket:</span>
+        <button type="button" data-send-pkg="Reguler"
+          class="send-pkg-btn px-4 py-2 rounded-lg border border-slate-600 bg-slate-800/70 hover:bg-blue-600/30 hover:border-blue-400 text-slate-200 hover:text-blue-200 active:scale-95 text-sm font-semibold transition cursor-pointer">
+          Reguler
+        </button>
+        <button type="button" data-send-pkg="Expres"
+          class="send-pkg-btn px-4 py-2 rounded-lg border border-slate-600 bg-slate-800/70 hover:bg-amber-600/30 hover:border-amber-400 text-slate-200 hover:text-amber-200 active:scale-95 text-sm font-semibold transition cursor-pointer">
+          Express
+        </button>
+        <button type="button" data-send-pkg="Instan"
+          class="send-pkg-btn px-4 py-2 rounded-lg border border-slate-600 bg-slate-800/70 hover:bg-emerald-600/30 hover:border-emerald-400 text-slate-200 hover:text-emerald-200 active:scale-95 text-sm font-semibold transition cursor-pointer">
+          Instan
+        </button>
+        <button type="button" data-send-pkg="Reject"
+          class="send-pkg-btn px-4 py-2 rounded-lg border border-slate-600 bg-slate-800/70 hover:bg-rose-600/30 hover:border-rose-400 text-slate-200 hover:text-rose-200 active:scale-95 text-sm font-semibold transition cursor-pointer">
+          Label rusak
+        </button>
+      </div>
+
+      <!-- Baris Kontrol Operasi -->
+      <div class="flex flex-wrap items-center gap-3 pt-1">
+        <label for="chkAutoMode" class="inline-flex items-center gap-2 cursor-pointer select-none px-2 py-1 rounded-lg hover:bg-slate-800/60 transition">
+          <input id="chkAutoMode" type="checkbox" checked class="w-4 h-4 rounded accent-blue-600 cursor-pointer" />
+          <span class="text-slate-200 text-sm sm:text-base font-medium">Mode otomatis</span>
+        </label>
+
+        <select id="selectSpeedRpm" aria-label="Kecepatan Konveyor"
+          class="bg-[#1b2228] text-white text-sm font-semibold px-3.5 py-2 rounded-lg border border-slate-500 focus:outline-none focus:border-sky-400 cursor-pointer">
+          <option value="600">Lambat (600 rpm)</option>
+          <option value="1200" selected>Normal (1200 rpm)</option>
+          <option value="1800">Cepat (1800 rpm)</option>
+          <option value="2400">Turbo (2400 rpm)</option>
+        </select>
+
+        <button type="button" id="btnEmergencyStop"
+          class="px-4 py-2 rounded-lg bg-[#c83e4d] hover:bg-[#dc4858] active:scale-95 text-white text-sm font-bold shadow-md transition cursor-pointer">
+          Stop darurat
+        </button>
+
+        <button type="button" id="btnResetBottom"
+          class="px-4 py-2 rounded-lg border border-slate-600 bg-slate-800/70 hover:bg-slate-700 active:scale-95 text-slate-300 hover:text-white text-sm font-semibold transition cursor-pointer">
+          Reset
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 4. DIAGRAM FSA INTERAKTIF & INSPEKTOR ==================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- Kiri 7 Kolom: Diagram Graf FSA -->
+      <div class="lg:col-span-7 bg-[#1e293b] rounded-3xl p-5 border border-slate-700/80 shadow-xl flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-lg font-bold text-white">Diagram State Finite State Automata (FSA)</h2>
+            <p class="text-xs text-slate-400">Klik setiap lingkaran state di bawah untuk melihat fungsi transisi &delta;(q, &sigma;) dan menguji state aktif.</p>
+          </div>
+          <span class="text-xs font-mono-code bg-slate-800 text-sky-300 px-2.5 py-1 rounded-lg border border-slate-700">
+            M = (Q, &Sigma;, &delta;, q0, F)
+          </span>
+        </div>
+
+        <div class="bg-[#0f172a] rounded-2xl p-2 border border-slate-800 overflow-x-auto">
+          <svg id="fsaGraphSvg" viewBox="0 0 780 330" class="w-full h-auto min-w-[640px]">
+            <defs>
+              <marker id="mGray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+              </marker>
+              <marker id="mCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+              </marker>
+              <marker id="mRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+              </marker>
+            </defs>
+
+            <!-- Panah Transisi -->
+            <g stroke="#64748b" stroke-width="2" fill="none" font-size="10" font-family="monospace">
+              <!-- Start -> q0 -->
+              <line x1="12" y1="130" x2="46" y2="130" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#mCyan)"/>
+              <text x="14" y="120" fill="#38bdf8" stroke="none">Start</text>
+
+              <!-- q0 <-> q1 -->
+              <path d="M 104 114 Q 145 88 186 114" marker-end="url(#mGray)"/>
+              <text x="145" y="94" text-anchor="middle" fill="#94a3b8" stroke="none">power_on</text>
+              <path d="M 186 146 Q 145 172 104 146" marker-end="url(#mGray)"/>
+              <text x="145" y="176" text-anchor="middle" fill="#94a3b8" stroke="none">power_off</text>
+
+              <!-- q1 -> q2 -->
+              <line x1="242" y1="130" x2="296" y2="130" marker-end="url(#mGray)"/>
+              <text x="269" y="120" text-anchor="middle" fill="#94a3b8" stroke="none">pkg_in</text>
+
+              <!-- q2 -> q3 (SORT_A Reguler) -->
+              <path d="M 348 112 L 455 52" marker-end="url(#mGray)"/>
+              <text x="392" y="70" text-anchor="middle" fill="#60a5fa" stroke="none">tag=REG</text>
+
+              <!-- q2 -> q4 (SORT_B Express) -->
+              <path d="M 352 130 L 455 130" marker-end="url(#mGray)"/>
+              <text x="404" y="122" text-anchor="middle" fill="#facc15" stroke="none">tag=EXP</text>
+
+              <!-- q2 -> q5 (SORT_C Instan) -->
+              <path d="M 348 148 L 455 208" marker-end="url(#mGray)"/>
+              <text x="392" y="192" text-anchor="middle" fill="#4ade80" stroke="none">tag=INS</text>
+
+              <!-- q2 -> q6 (REJECT) -->
+              <path d="M 335 156 L 455 282" marker-end="url(#mGray)"/>
+              <text x="380" y="242" text-anchor="middle" fill="#f87171" stroke="none">err/gate_red</text>
+
+              <!-- q1/q2 -> q_err (E-STOP) -->
+              <path d="M 214 158 L 214 252" stroke="#ef4444" stroke-dasharray="4 3" marker-end="url(#mRed)"/>
+              <text x="175" y="212" text-anchor="middle" fill="#f87171" stroke="none">e_stop</text>
+
+              <!-- q_err -> q0 (reset) -->
+              <path d="M 186 276 Q 110 265 80 160" stroke="#94a3b8" stroke-dasharray="4 3" marker-end="url(#mGray)"/>
+              <text x="108" y="255" text-anchor="middle" fill="#94a3b8" stroke="none">reset</text>
+
+              <!-- Loop kembali ke q1 setelah selesai -->
+              <path d="M 512 45 Q 675 45 675 165 Q 675 315 310 315 Q 235 315 225 158" stroke="#334155" stroke-dasharray="3 3" marker-end="url(#mGray)"/>
+              <text x="615" y="170" text-anchor="middle" fill="#64748b" stroke="none">next_cycle</text>
+            </g>
+
+            <!-- Node State (Semua Bisa Diklik) -->
+            <g id="node_q0" class="clickable-item fsa-node" data-state="q0">
+              <circle cx="78" cy="130" r="27" fill="#1e293b" stroke="#94a3b8" stroke-width="2.5"/>
+              <text x="78" y="127" text-anchor="middle" fill="#fff" font-size="12" font-weight="bold">q0</text>
+              <text x="78" y="141" text-anchor="middle" fill="#94a3b8" font-size="9">IDLE</text>
+            </g>
+
+            <g id="node_q1" class="clickable-item fsa-node fsa-node-active" data-state="q1">
+              <circle cx="214" cy="130" r="27" fill="#1e293b" stroke="#22c55e" stroke-width="3"/>
+              <text x="214" y="127" text-anchor="middle" fill="#fff" font-size="12" font-weight="bold">q1</text>
+              <text x="214" y="141" text-anchor="middle" fill="#86efac" font-size="9">ACTIVE</text>
+            </g>
+
+            <g id="node_q2" class="clickable-item fsa-node" data-state="q2">
+              <circle cx="324" cy="130" r="27" fill="#1e293b" stroke="#f87171" stroke-width="2.5"/>
+              <text x="324" y="127" text-anchor="middle" fill="#fff" font-size="12" font-weight="bold">q2</text>
+              <text x="324" y="141" text-anchor="middle" fill="#fca5a5" font-size="9">SCAN</text>
+            </g>
+
+            <!-- Accepting States F (Lingkaran Ganda) -->
+            <g id="node_q3" class="clickable-item fsa-node" data-state="q3">
+              <circle cx="484" cy="46" r="26" fill="#172554" stroke="#3b82f6" stroke-width="2.5"/>
+              <circle cx="484" cy="46" r="21" fill="none" stroke="#3b82f6" stroke-width="1.5"/>
+              <text x="484" y="43" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">q3</text>
+              <text x="484" y="55" text-anchor="middle" fill="#93c5fd" font-size="8">SORT_A</text>
+            </g>
+
+            <g id="node_q4" class="clickable-item fsa-node" data-state="q4">
+              <circle cx="484" cy="130" r="26" fill="#422006" stroke="#eab308" stroke-width="2.5"/>
+              <circle cx="484" cy="130" r="21" fill="none" stroke="#eab308" stroke-width="1.5"/>
+              <text x="484" y="127" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">q4</text>
+              <text x="484" y="139" text-anchor="middle" fill="#fde047" font-size="8">SORT_B</text>
+            </g>
+
+            <g id="node_q5" class="clickable-item fsa-node" data-state="q5">
+              <circle cx="484" cy="212" r="26" fill="#052e16" stroke="#22c55e" stroke-width="2.5"/>
+              <circle cx="484" cy="212" r="21" fill="none" stroke="#22c55e" stroke-width="1.5"/>
+              <text x="484" y="209" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">q5</text>
+              <text x="484" y="221" text-anchor="middle" fill="#86efac" font-size="8">SORT_C</text>
+            </g>
+
+            <g id="node_q6" class="clickable-item fsa-node" data-state="q6">
+              <circle cx="484" cy="292" r="26" fill="#450a0a" stroke="#ef4444" stroke-width="2.5"/>
+              <circle cx="484" cy="292" r="21" fill="none" stroke="#ef4444" stroke-width="1.5"/>
+              <text x="484" y="289" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">q6</text>
+              <text x="484" y="301" text-anchor="middle" fill="#fca5a5" font-size="8">REJECT</text>
+            </g>
+
+            <g id="node_q_err" class="clickable-item fsa-node" data-state="q_err">
+              <circle cx="214" cy="280" r="26" fill="#450a0a" stroke="#f43f5e" stroke-width="2.5"/>
+              <text x="214" y="277" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">q_err</text>
+              <text x="214" y="289" text-anchor="middle" fill="#fda4af" font-size="8">E-STOP</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Ringkasan 5-Tuple Formal FSA -->
+        <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700">
+            <span class="text-slate-400 block">Himpunan State (Q)</span>
+            <span class="font-mono-code text-slate-200 font-semibold">{q0..q6, q_err}</span>
+          </div>
+          <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700">
+            <span class="text-slate-400 block">Alfabet Input (&Sigma;)</span>
+            <span class="font-mono-code text-slate-200 font-semibold">{on, off, scan, e_stop}</span>
+          </div>
+          <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700">
+            <span class="text-slate-400 block">State Awal (q0)</span>
+            <span class="font-mono-code text-emerald-400 font-semibold">q0 (IDLE)</span>
+          </div>
+          <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700">
+            <span class="text-slate-400 block">State Akhir (F)</span>
+            <span class="font-mono-code text-sky-400 font-semibold">{q3, q4, q5, q6}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kanan 5 Kolom: Inspektor Objek & Log Transisi Real-Time -->
+      <div class="lg:col-span-5 bg-[#1e293b] rounded-3xl p-5 border border-slate-700/80 shadow-xl flex flex-col gap-4">
+        <div class="bg-slate-900/90 rounded-2xl p-4 border border-slate-700">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs uppercase tracking-wider font-bold text-sky-400">Inspektor State &amp; Objek</span>
+            <span id="inspectorBadge" class="text-xs font-mono-code px-2.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">q1 (ACTIVE)</span>
+          </div>
+          <h3 id="inspectorTitle" class="text-base font-bold text-white mb-1">Mesin Sorting Aktif (1200 rpm)</h3>
+          <p id="inspectorDesc" class="text-xs text-slate-300 leading-relaxed mb-3">
+            Konveyor utama dan jalur dalam berputar normal. Klik paket kardus yang berjalan, scanner merah, lampu gate, router, diverter, atau chute untuk inspeksi.
+          </p>
+          <div id="inspectorRule" class="bg-slate-800/90 rounded-xl p-2.5 text-xs font-mono-code text-sky-200 border border-slate-700/70">
+            &delta;(q1, pkg_in) = q2 | &delta;(q1, power_off) = q0
+          </div>
+        </div>
+
+        <div class="flex-1 flex flex-col min-h-[190px]">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Log Transisi &delta;(q, &sigma;) Real-Time</span>
+            <button type="button" id="btnClearLog" class="text-xs text-slate-400 hover:text-white transition cursor-pointer">Bersihkan</button>
+          </div>
+          <div id="transitionLogBox" class="flex-1 bg-[#0f172a] rounded-2xl p-3 border border-slate-800 font-mono-code text-xs space-y-1.5 overflow-y-auto max-h-[220px]">
+            <div class="text-emerald-400">[SYS] Sistem FSA aktif pada state q1 (1200 rpm).</div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // ==================== KONFIGURASI & STATE MESIN ====================
+    const machine = {
+      powerOn: true,
+      paused: false,
+      emergencyStopped: false,
+      autoMode: true,
+      rpm: 1200,
+      trafficMode: 'YELLOW', // 'GREEN' | 'YELLOW' | 'RED'
+      routerMode: 'AUTO',    // 'AUTO' | 'REG' | 'EXP' | 'INS'
+      diverterOpen: true,
+      currentState: 'q1',
+      selectedPkgId: null,
+      pkgSeq: 109,
+      counts: { Reguler: 3, Expres: 1, Instan: 1, Reject: 4 },
+      history: {
+        Reguler: ['PKT-101', 'PKT-104', 'PKT-108'],
+        Expres:  ['PKT-102'],
+        Instan:  ['PKT-105'],
+        Reject:  ['PKT-103', 'PKT-106', 'PKT-107', 'PKT-109']
+      },
+      packages: []
+    };
+
+    let TRACK_PATHS = {};
+    let TRACK_SPLIT_INDEX = 0;
+    let REJECT_SPLIT_INDEX = 0;
+    function samplePath(id, maxX) {
+      const el = document.getElementById(id);
+      const len = el.getTotalLength();
+      const pts = [];
+      for (let l = 0; l < len; l += 8) {
+        const q = el.getPointAtLength(l);
+        if (maxX !== undefined && q.x > maxX) break;
+        pts.push({ x: q.x, y: q.y });
+      }
+      if (maxX === undefined) { const e = el.getPointAtLength(len); pts.push({ x: e.x, y: e.y }); }
+      return pts;
+    }
+    // Waypoint paket dibentuk langsung dari bentuk jalur di SVG, jadi paket selalu tepat di atas sabuk
+    function buildTracks() {
+      const tag = (arr, st) => arr.map(p => ({ x: p.x, y: p.y, s: st }));
+      const main = samplePath('pathMain');
+      const rejectMain = samplePath('pathMain', 280);
+      TRACK_SPLIT_INDEX = main.length - 1;
+      REJECT_SPLIT_INDEX = rejectMain.length - 1;
+      TRACK_PATHS = {
+        Reguler: [...tag(main, 'q3'), ...tag(samplePath('pathReg'), 'q3')],
+        Expres:  [...tag(main, 'q4'), ...tag(samplePath('pathExp'), 'q4')],
+        Instan:  [...tag(main, 'q5'), ...tag(samplePath('pathIns'), 'q5')],
+        Reject:  [...tag(rejectMain, 'q6'), ...tag(samplePath('pathRej'), 'q6')]
+      };
+    }
+    function pulseLane(type) {
+      const el = document.querySelector(`.lane-rail[data-lane="${type}"]`);
+      if (!el) return;
+      el.classList.remove('lane-pulse');
+      void el.getBoundingClientRect();
+      el.classList.add('lane-pulse');
+    }
+
+    const FSA_DEFINITIONS = {
+      q0: {
+        badge: 'q0 (IDLE)',
+        title: 'State q0: IDLE (Mesin Mati)',
+        desc: 'Kondisi siaga/mati. Saklar DAYA berada pada OFF, motor konveyor berhenti, scanner tidak aktif, dan paket baru tidak dapat diproses. Tekan DAYA untuk berpindah ke q1.',
+        rule: 'δ(q0, power_on) = q1 | δ(q0, pkg_in) = q0 (paket tidak diproses saat OFF)'
+      },
+      q1: {
+        badge: 'q1 (ACTIVE)',
+        title: 'State q1: ACTIVE / READY',
+        desc: 'Mesin dalam kondisi ON dan siap beroperasi. Konveyor bergerak, scanner siap membaca label, dan paket dapat dikirim. Tombol Pause hanya menghentikan gerakan sementara tanpa mematikan daya.' ,
+        rule: 'δ(q1, pkg_in) = q2 | δ(q1, power_off) = q0 | δ(q1, e_stop) = q_err'
+      },
+      q2: {
+        badge: 'q2 (SCAN)',
+        title: 'State q2: SCANNING (Pemindaian Awal)',
+        desc: 'Paket melewati scanner. Sensor membaca barcode/label untuk menentukan kategori: Reguler, Express, Instan, atau label rusak. Hasil pembacaan menjadi dasar pemilihan jalur berikutnya.',
+        rule: 'δ(q2, tag=REG)=q3 | δ(q2, tag=EXP)=q4 | δ(q2, tag=INS)=q5 | δ(q2, err)=q6'
+      },
+      q3: {
+        badge: 'q3 (SORT_A)',
+        title: 'State q3: SORT_A (Jalur Reguler)',
+        desc: 'State akhir (diterima) untuk paket Reguler. Setelah label dikenali sebagai REG, router mengarahkan paket ke chute Reguler di jalur kanan atas. Paket dihitung selesai saat mencapai ujung jalur.',
+        rule: 'q3 ∈ F | δ(q3, next_cycle) = q1'
+      },
+      q4: {
+        badge: 'q4 (SORT_B)',
+        title: 'State q4: SORT_B (Jalur Express)',
+        desc: 'State akhir (diterima) untuk paket Express. Setelah label dikenali sebagai EXP, router mengarahkan paket ke chute Express di jalur kanan tengah. Paket dihitung selesai saat mencapai ujung jalur.',
+        rule: 'q4 ∈ F | δ(q4, next_cycle) = q1'
+      },
+      q5: {
+        badge: 'q5 (SORT_C)',
+        title: 'State q5: SORT_C (Jalur Instan)',
+        desc: 'State akhir (diterima) untuk paket Instan. Paket melewati jalur dalam, lalu diverter mengarahkannya ke chute Instan di kanan bawah. Paket dihitung selesai saat mencapai ujung jalur.',
+        rule: 'q5 ∈ F | δ(q5, next_cycle) = q1'
+      },
+      q6: {
+        badge: 'q6 (REJECT)',
+        title: 'State q6: REJECT (Jalur Ditolak)',
+        desc: 'State akhir penolakan. Paket dengan label rusak/tidak terbaca, atau paket yang ditolak oleh aturan gate, dialihkan ke unit Reject di kiri bawah dan tidak masuk ke chute paket normal.',
+        rule: 'q6 ∈ F | δ(q6, next_cycle) = q1'
+      },
+      q_err: {
+        badge: 'q_err (E-STOP)',
+        title: 'State q_err: EMERGENCY STOP',
+        desc: 'Kondisi berhenti darurat. Gerakan konveyor dan pemrosesan paket dihentikan untuk keselamatan. Pulihkan sistem dengan menekan Reset atau menyalakan kembali saklar DAYA sesuai kebutuhan.',
+        rule: 'δ(q_err, reset) = q0 | δ(q_err, power_on) = q1'
+      }
+    };
+
+    // ==================== FUNGSI BANTU UI & LOG ====================
+    function appendLog(text, colorClass = 'text-slate-300') {
+      const box = document.getElementById('transitionLogBox');
+      const row = document.createElement('div');
+      row.className = colorClass;
+      const now = new Date().toLocaleTimeString('id-ID', { hour12: false });
+      row.textContent = `[${now}] ${text}`;
+      box.prepend(row);
+      while (box.children.length > 45) {
+        box.removeChild(box.lastChild);
+      }
+    }
+
+    function setBannerState(code, desc) {
+      document.getElementById('statusStateName').textContent = code;
+      document.getElementById('statusStateDesc').textContent = desc;
+      document.getElementById('headerStateBadge').textContent = code;
+    }
+
+    function updateCountersUI() {
+      document.getElementById('txtCountReguler').textContent = `Reguler: ${machine.counts.Reguler}`;
+      document.getElementById('txtCountExpres').textContent = `Expres: ${machine.counts.Expres}`;
+      document.getElementById('txtCountInstan').textContent = `Instan: ${machine.counts.Instan}`;
+      document.getElementById('txtCountReject').textContent = `Reject: ${machine.counts.Reject}`;
+    }
+
+    function updateInspector(badge, title, desc, rule) {
+      document.getElementById('inspectorBadge').textContent = badge;
+      document.getElementById('inspectorTitle').textContent = title;
+      document.getElementById('inspectorDesc').textContent = desc;
+      document.getElementById('inspectorRule').textContent = rule;
+    }
+
+    function highlightFsaNode(stateKey) {
+      machine.currentState = stateKey;
+      document.querySelectorAll('.fsa-node').forEach(node => {
+        if (node.dataset.state === stateKey) {
+          node.classList.add('fsa-node-active');
+        } else {
+          node.classList.remove('fsa-node-active');
+        }
+      });
+      const def = FSA_DEFINITIONS[stateKey];
+      if (def) {
+        updateInspector(def.badge, def.title, def.desc, def.rule);
+      }
+    }
+
+    function syncBeltAnimation() {
+      const running = machine.powerOn && !machine.paused && !machine.emergencyStopped;
+      const duration = Math.max(0.25, 1320 / machine.rpm) + 's';
+      document.querySelectorAll('.belt-dash, .fan-spin').forEach(el => {
+        el.style.animationDuration = el.classList.contains('fan-spin') ? Math.max(0.2, 1080 / machine.rpm) + 's' : duration;
+        el.classList.toggle('belt-stopped', !running);
+        el.classList.toggle('fan-stopped', !running);
+      });
+    }
+
+    // ==================== KONTROL DAYA, PAUSE, E-STOP, RESET ====================
+    function setMachinePower(turnOn) {
+      machine.powerOn = turnOn;
+      machine.paused = false;
+      if (turnOn) {
+        machine.emergencyStopped = false;
+      }
+
+      const box = document.getElementById('powerSwitchBox');
+      const label = document.getElementById('powerSwitchLabel');
+      const led = document.getElementById('powerLedIndicator');
+      const badge = document.getElementById('headerStateBadge');
+      const beam = document.getElementById('redBeamPolygon');
+
+      // Satu sumber status: label, warna saklar, LED, dan animasi selalu mengikuti machine.powerOn.
+      box.setAttribute('aria-pressed', String(machine.powerOn));
+      box.setAttribute('aria-label', `Saklar daya ${machine.powerOn ? 'ON' : 'OFF'}`);
+      label.textContent = machine.powerOn ? 'ON' : 'OFF';
+      box.style.flexDirection = machine.powerOn ? 'row' : 'row-reverse';
+      const switchButton = document.getElementById('btnPauseInner');
+      switchButton.setAttribute('aria-label', machine.powerOn ? 'Mesin sedang ON; klik untuk mematikan' : 'Mesin sedang OFF; klik untuk menghidupkan');
+      // Ikon menunjukkan kondisi mesin saat ini: pause ketika ON, play ketika OFF.
+      document.getElementById('powerSwitchIcon').innerHTML = machine.powerOn
+        ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"></path>'
+        : '<path d="M8 5.5a1 1 0 0 1 1.5-.86l10 6.5a1 1 0 0 1 0 1.72l-10 6.5A1 1 0 0 1 8 18.5z"></path>';
+
+      if (turnOn) {
+        box.classList.remove('bg-slate-700', 'hover:bg-slate-600');
+        box.classList.add('bg-[#249e5d]', 'hover:bg-[#2bb46b]');
+        label.textContent = 'ON';
+        led.className = 'w-3 h-3 rounded-full bg-[#6cc04a] shadow-[0_0_10px_#6cc04a] transition-all';
+        badge.className = 'px-3.5 py-1 rounded-full text-xs font-mono-code font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        beam.style.display = 'block';
+        syncBeltAnimation();
+        highlightFsaNode('q1');
+        setBannerState('ACTIVE (q1)', 'Mesin ON — sabuk konveyor berjalan & siap memindai paket');
+        appendLog('δ(q0, power_on) → q1 : Daya mesin dihidupkan (ON).', 'text-emerald-400');
+      } else {
+        box.classList.remove('bg-[#249e5d]', 'hover:bg-[#2bb46b]');
+        box.classList.add('bg-slate-700', 'hover:bg-slate-600');
+        label.textContent = 'OFF';
+        led.className = 'w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_8px_#ef4444] transition-all';
+        badge.className = 'px-3.5 py-1 rounded-full text-xs font-mono-code font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        beam.style.display = 'none';
+        syncBeltAnimation();
+        if (!machine.emergencyStopped) {
+          highlightFsaNode('q0');
+          setBannerState('IDLE (q0)', 'Mesin mati (OFF) — klik saklar DAYA untuk menghidupkan');
+          appendLog('δ(q1, power_off) → q0 : Daya mesin dimatikan (OFF).', 'text-rose-400');
+        }
+      }
+    }
+
+    function triggerEmergencyStop() {
+      machine.emergencyStopped = true;
+      setMachinePower(false);
+      highlightFsaNode('q_err');
+      setBannerState('EMERGENCY_STOP (q_err)', 'Stop darurat aktif! Klik Reset atau saklar DAYA ON untuk memulihkan');
+      appendLog('δ(q1, e_stop) → q_err : STOP DARURAT diaktifkan!', 'text-rose-400');
+    }
+
+    function resetAllSimulation() {
+      machine.counts = { Reguler: 0, Expres: 0, Instan: 0, Reject: 0 };
+      machine.history = { Reguler: [], Expres: [], Instan: [], Reject: [] };
+      machine.packages = [];
+      machine.selectedPkgId = null;
+      document.getElementById('packages-layer').innerHTML = '';
+      updateCountersUI();
+      document.getElementById('transitionLogBox').innerHTML = '';
+      setMachinePower(true);
+      setBannerState('ACTIVE (q1)', 'Sistem direset ke kondisi awal (counter 0)');
+      appendLog('[RESET] Semua paket dan counter dikembalikan ke 0.', 'text-amber-300');
+      if (machine.autoMode) {
+        enqueuePackage('Reguler');
+      }
+    }
+
+    // ==================== ROUTER, GATE, DAN DIVERTER OTOMATIS ====================
+    function setDiverterForRoute(type, packageId) {
+      const arm = document.getElementById('rectDiverterArm');
+      const route = {
+        Reguler: { angle: -48, color: '#2563eb', label: 'ATAS / REGULER' },
+        Expres:  { angle: 0, color: '#eab308', label: 'LURUS / EXPRESS' },
+        Instan:  { angle: 48, color: '#16a34a', label: 'BAWAH / INSTAN' }
+      }[type];
+      if (!route || !arm) return;
+      arm.setAttribute('transform', `rotate(${route.angle} 560 270)`);
+      arm.setAttribute('fill', route.color);
+      machine.activeDiverterRoute = type;
+      appendLog(`[DIVERTER] ${packageId}: tuas bergerak ke ${route.label}.`, 'text-emerald-400');
+    }
+
+    function pulseLaneSensor(type) {
+      const ids = { Reguler: 'compRegSensor', Expres: 'compExpressSensor', Instan: 'compInstanSensor' };
+      const el = document.getElementById(ids[type]);
+      if (!el) return;
+      el.classList.remove('sensor-active');
+      void el.getBoundingClientRect();
+      el.classList.add('sensor-active');
+      window.setTimeout(() => el.classList.remove('sensor-active'), 650);
+    }
+
+    function triggerRejectEjector(packageId) {
+      const el = document.getElementById('compRejectSensor');
+      if (!el) return;
+      el.classList.remove('ejector-fire');
+      void el.getBoundingClientRect();
+      el.classList.add('ejector-fire');
+      window.setTimeout(() => el.classList.remove('ejector-fire'), 500);
+      appendLog(`[EJECTOR] ${packageId}: aktuator Reject mendorong paket ke jalur merah.`, 'text-rose-400');
+    }
+
+    // ==================== PENGIRIMAN & PERGERAKAN PAKET ====================
+    function enqueuePackage(requestedType, startSeg = 0, startT = 0) {
+      if (!machine.powerOn || machine.emergencyStopped) {
+        appendLog('[WARN] Nyalakan saklar DAYA terlebih dahulu untuk mengirim paket.', 'text-rose-400');
+        return;
+      }
+
+      const forcedRoute = { REG: 'Reguler', EXP: 'Expres', INS: 'Instan' }[machine.routerMode];
+      let effectiveType = forcedRoute || requestedType;
+      if (machine.trafficMode === 'RED') effectiveType = 'Reject';
+
+      const id = 'PKT-' + (++machine.pkgSeq);
+      const pkg = {
+        id,
+        type: effectiveType,
+        originalLabel: requestedType,
+        segIdx: startSeg,
+        segT: startT,
+        state: 'q2',
+        trace: ['q1 → q2 (Scan Awal)'],
+        diverterTriggered: false, rejectTriggered: false, laneSensorTriggered: false,
+        el: null
+      };
+
+      // Buat elemen SVG paket sekali saja saat dibuat (tidak di-overwrite di setiap frame!)
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'clickable-item');
+      g.dataset.pkgId = id;
+
+      const stripeColor =
+        effectiveType === 'Reguler' ? '#2563eb' :
+        effectiveType === 'Expres'  ? '#eab308' :
+        effectiveType === 'Instan'  ? '#16a34a' : '#dc2626';
+
+      g.innerHTML = `
+        <rect class="pkg-ring" x="-23" y="-23" width="46" height="46" rx="10" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="4 2" style="display:none;"/>
+        <rect x="-18" y="-18" width="36" height="36" rx="6" fill="url(#cardboardFill)" stroke="#925e1b" stroke-width="2" filter="url(#objShadow)"/>
+        <rect x="-18" y="-3" width="36" height="6" fill="#f7dfa8" opacity="0.85"/>
+        <rect x="-12" y="-13" width="24" height="4.5" rx="2" fill="${stripeColor}"/>
+        <text x="0" y="13" text-anchor="middle" fill="#451a03" font-size="7.5" font-weight="800">${effectiveType.slice(0,3).toUpperCase()}</text>
+      `;
+
+      g.addEventListener('click', (e) => {
+        e.stopPropagation();
+        inspectPackage(id);
+      });
+
+      document.getElementById('packages-layer').appendChild(g);
+      pkg.el = g;
+      machine.packages.push(pkg);
+
+      // Update status banner & highlight state tujuan
+      const statusMap = {
+        Reguler: ['SORT_A (q3)', `Paket ${id} [Reguler] — Router mengarahkan ke jalur Reguler`],
+        Expres:  ['SORT_B (q4)', `Paket ${id} [Express] — Router mengarahkan ke jalur Express`],
+        Instan:  ['SORT_C (q5)', `Paket ${id} [Instan] — Diverter mengarahkan ke jalur Instan`],
+        Reject:  ['REJECT (q6)', `Paket ${id} [${requestedType === 'Reject' ? 'Label rusak' : requestedType}] — Dialihkan ke jalur Reject`]
+      };
+
+      const targetStateMap = { Reguler: 'q3', Expres: 'q4', Instan: 'q5', Reject: 'q6' };
+      highlightFsaNode(targetStateMap[effectiveType]);
+      pulseLane(effectiveType);
+      setBannerState(statusMap[effectiveType][0], statusMap[effectiveType][1]);
+      appendLog(`δ(q2, scan=${effectiveType}) → ${targetStateMap[effectiveType]} : ${id} masuk jalur ${effectiveType}.`, 'text-sky-300');
+    }
+
+    function inspectPackage(pkgId) {
+      machine.selectedPkgId = pkgId;
+      machine.packages.forEach(p => {
+        const ring = p.el.querySelector('.pkg-ring');
+        if (ring) ring.style.display = (p.id === pkgId) ? 'block' : 'none';
+      });
+
+      const pkg = machine.packages.find(p => p.id === pkgId);
+      if (!pkg) return;
+
+      const targetStateMap = { Reguler: 'q3', Expres: 'q4', Instan: 'q5', Reject: 'q6' };
+      const st = targetStateMap[pkg.type];
+      highlightFsaNode(st);
+      updateInspector(
+        `Paket ${pkg.id}`,
+        `Inspeksi Paket ${pkg.id} (${pkg.type})`,
+        `Paket sedang bergerak menuju chute ${pkg.type}. Klik komponen lain di mesin untuk melihat detailnya.`,
+        `Jejak FSA: ${pkg.trace.join(' → ')} → ${st}`
+      );
+    }
+
+    function inspectChuteCategory(category) {
+      const stateMap = { Reguler: 'q3', Expres: 'q4', Instan: 'q5', Reject: 'q6' };
+      highlightFsaNode(stateMap[category]);
+      const items = machine.history[category];
+      const recent = items.length ? items.slice(-6).join(', ') : 'Belum ada paket';
+      updateInspector(
+        `Chute ${category}`,
+        `Output Chute ${category} (Total: ${machine.counts[category]})`,
+        `Menampung seluruh paket yang diterima pada state akhir ${stateMap[category]}.`,
+        `Paket terakhir: ${recent}`
+      );
+    }
+
+    // ==================== EVENT LISTENERS SEMUA ELEMEN ====================
+    function bindAllEvents() {
+      // 1. Saklar DAYA ON/OFF & Pause
+      const powerSwitch = document.getElementById('powerSwitchBox');
+      powerSwitch.addEventListener('click', () => setMachinePower(!machine.powerOn));
+      powerSwitch.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMachinePower(!machine.powerOn); }
+      });
+      document.getElementById('btnPauseInner').addEventListener('click', (e) => {
+        e.stopPropagation();
+        setMachinePower(!machine.powerOn);
+      });
+
+      // 2. Tombol Header (+ Batch Paket & Reset)
+      document.getElementById('btnBatchTop').addEventListener('click', () => {
+        if (!machine.powerOn) setMachinePower(true);
+        const batch = ['Reguler', 'Expres', 'Instan', 'Reject'];
+        batch.forEach((t, idx) => {
+          setTimeout(() => enqueuePackage(t), idx * 450);
+        });
+        appendLog('[BATCH] Mengirim 4 paket sekaligus ke scanner awal.', 'text-sky-300');
+      });
+      document.getElementById('btnResetTop').addEventListener('click', resetAllSimulation);
+
+      // 3. Tombol Kirim Paket Manual (Selalu Bisa Diklik!)
+      document.querySelectorAll('.send-pkg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pkgType = btn.dataset.sendPkg;
+          enqueuePackage(pkgType);
+        });
+      });
+
+      // 4. Checkbox Mode Otomatis
+      document.getElementById('chkAutoMode').addEventListener('change', (e) => {
+        machine.autoMode = e.target.checked;
+        if (machine.autoMode) {
+          setBannerState('AUTO_MODE (q1)', 'Mode otomatis aktif — paket masuk secara berkala');
+          appendLog('[MODE] Mode otomatis diaktifkan.', 'text-sky-300');
+        } else {
+          setBannerState('MANUAL_MODE (q1)', 'Mode manual aktif — klik tombol jenis paket untuk mengirim');
+          appendLog('[MODE] Mode manual diaktifkan.', 'text-amber-300');
+        }
+      });
+
+      // 5. Dropdown Kecepatan RPM
+      document.getElementById('selectSpeedRpm').addEventListener('change', (e) => {
+        machine.rpm = parseInt(e.target.value, 10);
+        document.getElementById('txtRpmDisplay').textContent = machine.rpm + ' rpm';
+        syncBeltAnimation();
+        appendLog(`[SPEED] Kecepatan sabuk diatur ke ${machine.rpm} rpm.`, 'text-sky-300');
+      });
+
+      // 6. Tombol Stop Darurat & Reset Bawah
+      document.getElementById('btnEmergencyStop').addEventListener('click', triggerEmergencyStop);
+      document.getElementById('btnResetBottom').addEventListener('click', resetAllSimulation);
+      document.getElementById('btnClearLog').addEventListener('click', () => {
+        document.getElementById('transitionLogBox').innerHTML = '';
+      });
+
+      // 7. Semua Komponen Interaktif di Dalam SVG Konveyor
+      document.getElementById('compScanner').addEventListener('click', () => {
+        const types = ['Reguler', 'Expres', 'Instan', 'Reject'];
+        const pick = types[Math.floor(Math.random() * types.length)];
+        enqueuePackage(pick);
+      });
+
+      document.getElementById('compTrafficLight').addEventListener('click', () => {
+        const order = ['GREEN', 'YELLOW', 'RED'];
+        const next = order[(order.indexOf(machine.trafficMode) + 1) % order.length];
+        machine.trafficMode = next;
+
+        document.getElementById('lampRed').setAttribute('fill', next === 'RED' ? '#ef4444' : '#451a1a');
+        document.getElementById('lampYellow').setAttribute('fill', next === 'YELLOW' ? '#facc15' : '#422006');
+        document.getElementById('lampGreen').setAttribute('fill', next === 'GREEN' ? '#22c55e' : '#14532d');
+
+        const info = {
+          GREEN: 'HIJAU: Jalur utama atas terbuka penuh.',
+          YELLOW: 'KUNING: Pemilahan otomatis normal.',
+          RED: 'MERAH: Jalur utama ditutup, paket dialihkan ke Reject (q6).'
+        };
+        setBannerState('GATE_' + next, info[next]);
+        updateInspector('Lampu Gate', `Gate Lalu Lintas (${next})`, info[next], `Mode Gate aktif: ${next}`);
+        appendLog(`[GATE] Lampu lalu lintas gate diubah ke ${next}.`, 'text-amber-300');
+      });
+
+      document.getElementById('compRouterBox').addEventListener('click', () => {
+        const modes = ['AUTO', 'REG', 'EXP', 'INS'];
+        machine.routerMode = modes[(modes.indexOf(machine.routerMode) + 1) % modes.length];
+        document.getElementById('txtRouterMode').textContent = machine.routerMode;
+        updateInspector(
+          'Router Atas',
+          `Kontroler Router (${machine.routerMode})`,
+          'Mengatur arah pemilahan paket pada percabangan konveyor atas.',
+          `Mode aktif: ${machine.routerMode}`
+        );
+        appendLog(`[ROUTER] Mode kontroler diubah ke ${machine.routerMode}.`, 'text-sky-300');
+      });
+
+      document.getElementById('compDiverter').addEventListener('click', () => {
+        const active = machine.activeDiverterRoute || 'Belum ada paket';
+        updateInspector('Diverter Otomatis', 'Tuas Pengarah Percabangan',
+          `Tuas bergerak otomatis saat paket tiba. Arah terakhir: ${active}.`,
+          'Biru = atas/Reguler · Kuning = lurus/Express · Hijau = bawah/Instan');
+      });
+
+      document.getElementById('compRejectSensor').addEventListener('click', () => {
+        inspectChuteCategory('Reject');
+      });
+
+      document.getElementById('compRegSensor').addEventListener('click', () => inspectChuteCategory('Reguler'));
+      document.getElementById('compExpressSensor').addEventListener('click', () => inspectChuteCategory('Expres'));
+      document.getElementById('compInstanSensor').addEventListener('click', () => inspectChuteCategory('Instan'));
+
+      document.querySelectorAll('[data-action="chute"]').forEach(el => {
+        el.addEventListener('click', () => {
+          inspectChuteCategory(el.dataset.category);
+        });
+      });
+
+      // 8. Semua Lingkaran State pada Diagram FSA
+      document.querySelectorAll('.fsa-node').forEach(node => {
+        node.addEventListener('click', () => {
+          const st = node.dataset.state;
+          highlightFsaNode(st);
+          const def = FSA_DEFINITIONS[st];
+          if (def) {
+            setBannerState(def.badge, def.desc);
+            appendLog(`[FSA] Inspeksi state ${def.badge}.`, 'text-sky-300');
+          }
+        });
+      });
+    }
+
+    // ==================== LOOP ANIMASI KONVEYOR ====================
+    let prevTime = 0;
+    let spawnAccumulator = 0;
+
+    function animationFrameLoop(now) {
+      if (!prevTime) prevTime = now;
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
+
+      if (machine.powerOn && !machine.paused && !machine.emergencyStopped) {
+        const speedMult = (machine.rpm / 1200) * 1.15;
+
+        // Auto spawn paket baru secara berkala jika Mode Otomatis aktif
+        if (machine.autoMode) {
+          spawnAccumulator += dt * speedMult;
+          if (spawnAccumulator >= 2.3 && machine.packages.length < 6) {
+            spawnAccumulator = 0;
+            const pool = ['Reguler', 'Expres', 'Instan', 'Reject'];
+            const nextType = pool[Math.floor(Math.random() * pool.length)];
+            enqueuePackage(nextType);
+          }
+        }
+
+        // Gerakkan setiap paket & hanya ubah atribut transform (tanpa menghapus DOM node)
+        for (let i = machine.packages.length - 1; i >= 0; i--) {
+          const pkg = machine.packages[i];
+          const pts = TRACK_PATHS[pkg.type];
+
+          if (pkg.segIdx >= pts.length - 1) {
+            const finalSt = pts[pts.length - 1].s;
+            machine.counts[pkg.type]++;
+            machine.history[pkg.type].push(pkg.id);
+            updateCountersUI();
+            appendLog(`δ(${finalSt}, exit) → F : ${pkg.id} selesai di chute ${pkg.type}.`, 'text-emerald-400');
+            if (pkg.el && pkg.el.parentNode) {
+              pkg.el.parentNode.removeChild(pkg.el);
+            }
+            machine.packages.splice(i, 1);
+            continue;
+          }
+
+          if (!pkg.diverterTriggered && pkg.type !== 'Reject' && pkg.segIdx >= TRACK_SPLIT_INDEX - 2) {
+            setDiverterForRoute(pkg.type, pkg.id);
+            pkg.diverterTriggered = true;
+          }
+          if (pkg.type === 'Reject' && !pkg.rejectTriggered && pkg.segIdx >= REJECT_SPLIT_INDEX) {
+            triggerRejectEjector(pkg.id);
+            pkg.rejectTriggered = true;
+          }
+          if (pkg.type !== 'Reject' && !pkg.laneSensorTriggered && pkg.segIdx >= TRACK_SPLIT_INDEX + 12) {
+            pulseLaneSensor(pkg.type);
+            pkg.laneSensorTriggered = true;
+          }
+
+          const p1 = pts[pkg.segIdx];
+          const p2 = pts[pkg.segIdx + 1];
+          const segmentLen = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+          pkg.segT += (150 * speedMult * dt) / segmentLen;
+
+          if (pkg.segT >= 1) {
+            pkg.segT -= 1;
+            pkg.segIdx++;
+          }
+
+          const idx = Math.min(pkg.segIdx, pts.length - 2);
+          const a = pts[idx];
+          const b = pts[idx + 1];
+          const curX = a.x + (b.x - a.x) * Math.min(1, pkg.segT);
+          const curY = a.y + (b.y - a.y) * Math.min(1, pkg.segT);
+
+          if (pkg.el) {
+            pkg.el.setAttribute('transform', `translate(${curX.toFixed(1)}, ${curY.toFixed(1)})`);
+          }
+        }
+      }
+
+      requestAnimationFrame(animationFrameLoop);
+    }
+
+    window.onload = function () {
+      bindAllEvents();
+      updateCountersUI();
+      buildTracks();
+      // Sinkronisasi awal mencegah teks ON/OFF berbeda dari kondisi mesin sebenarnya.
+      setMachinePower(machine.powerOn);
+      // Munculkan paket awal di jalur agar langsung hidup
+      const at = (type, f) => enqueuePackage(type, Math.floor((TRACK_PATHS[type].length - 2) * f), 0);
+      at('Reguler', 0.62);
+      at('Expres', 0.45);
+      at('Instan', 0.55);
+      at('Reject', 0.7);
+      requestAnimationFrame(animationFrameLoop);
+    };
+  </script>
+</body>
+</html>
